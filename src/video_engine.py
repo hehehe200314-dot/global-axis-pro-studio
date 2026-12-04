@@ -1,338 +1,208 @@
 
 import math
-import os
 import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFont
 
-# --------------------------------------------------
-# GLOBAL AXIS PRO STUDIO
-# First cinematic motion-graphics engine
-# --------------------------------------------------
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+OUTPUT = ROOT / "output"
 
-WIDTH = 1920
-HEIGHT = 1080
+WIDTH = 1280
+HEIGHT = 720
 FPS = 24
-DURATION = 12
-TOTAL_FRAMES = FPS * DURATION
+SCENE_SECONDS = 5
+FADE_SECONDS = 0.8
 
-OUTPUT_DIR = Path("output")
-OUTPUT_DIR.mkdir(exist_ok=True)
-
-OUTPUT_FILE = OUTPUT_DIR / "global_axis_intro.mp4"
+VIDEO = OUTPUT / "global_axis_pro.mp4"
 
 
-def load_font(size, bold=False):
-    """Load a font available on GitHub's Ubuntu runner."""
-    candidates = [
+def get_font(size, bold=False):
+    paths = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
         if bold else
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"
         if bold else
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"
     ]
 
-    for font_path in candidates:
-        if os.path.exists(font_path):
-            return ImageFont.truetype(font_path, size)
+    for path in paths:
+        if Path(path).exists():
+            return ImageFont.truetype(path, size)
 
     return ImageFont.load_default()
 
 
-TITLE_FONT = load_font(100, bold=True)
-SUBTITLE_FONT = load_font(34)
-SMALL_FONT = load_font(25, bold=True)
+def read_script():
+    topic_file = DATA / "topic.txt"
+    script_file = DATA / "script.txt"
 
-
-def smoothstep(value):
-    value = max(0.0, min(1.0, value))
-    return value * value * (3 - 2 * value)
-
-
-def create_background(time):
-    """Create an animated dark cinematic background."""
-
-    image = Image.new("RGB", (WIDTH, HEIGHT), (5, 12, 25))
-    pixels = image.load()
-
-    for y in range(HEIGHT):
-        for x in range(WIDTH):
-            distance = math.sqrt(
-                ((x - WIDTH * 0.55) / WIDTH) ** 2
-                + ((y - HEIGHT * 0.48) / HEIGHT) ** 2
-            )
-
-            glow = max(0, 1 - distance * 1.7)
-
-            r = int(5 + glow * 5)
-            g = int(12 + glow * 20)
-            b = int(25 + glow * 45)
-
-            pixels[x, y] = (r, g, b)
-
-    draw = ImageDraw.Draw(image, "RGBA")
-
-    # Animated horizontal grid
-    offset = int(time * 35) % 90
-
-    for x in range(-90, WIDTH + 90, 90):
-        draw.line(
-            (x + offset, 0, x + offset, HEIGHT),
-            fill=(50, 130, 190, 22),
-            width=1
+    if not topic_file.exists() or not script_file.exists():
+        raise FileNotFoundError(
+            "Create data/topic.txt and data/script.txt first."
         )
 
-    for y in range(0, HEIGHT, 90):
-        draw.line(
-            (0, y, WIDTH, y),
-            fill=(50, 130, 190, 22),
-            width=1
-        )
+    topic = topic_file.read_text(encoding="utf-8").strip()
+    script = script_file.read_text(encoding="utf-8").strip()
 
-    return image
-
-
-def draw_globe(image, time):
-    """Draw a stylized rotating globe using animated orbital lines."""
-
-    layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer, "RGBA")
-
-    cx = WIDTH // 2
-    cy = 490
-    radius = 310
-
-    # Outer orbital rings
-    for i in range(3):
-        box_radius = radius + 25 + i * 17
-
-        draw.ellipse(
-            (
-                cx - box_radius,
-                cy - box_radius,
-                cx + box_radius,
-                cy + box_radius
-            ),
-            outline=(40, 170, 230, 65 - i * 12),
-            width=2
-        )
-
-    # Globe outline
-    draw.ellipse(
-        (
-            cx - radius,
-            cy - radius,
-            cx + radius,
-            cy + radius
-        ),
-        outline=(80, 190, 245, 180),
-        width=4
-    )
-
-    # Latitude lines
-    for angle in [-60, -30, 0, 30, 60]:
-        vertical_radius = radius * math.cos(math.radians(angle))
-
-        draw.ellipse(
-            (
-                cx - radius,
-                cy - vertical_radius,
-                cx + radius,
-                cy + vertical_radius
-            ),
-            outline=(55, 145, 200, 95),
-            width=2
-        )
-
-    # Animated longitude curves
-    rotation = time * 0.8
-
-    for i in range(1, 5):
-        width = abs(math.sin(rotation + i * 0.8)) * radius
-
-        if width < 8:
-            width = 8
-
-        draw.ellipse(
-            (
-                cx - width,
-                cy - radius,
-                cx + width,
-                cy + radius
-            ),
-            outline=(65, 160, 220, 100),
-            width=2
-        )
-
-    # Stylized continent-like shapes
-    continents = [
-        [
-            (-170, -80), (-110, -130), (-40, -110),
-            (-20, -40), (-70, 0), (-90, 90),
-            (-145, 65), (-180, 0)
-        ],
-        [
-            (20, -125), (90, -150), (160, -90),
-            (130, -15), (75, 20), (50, 100),
-            (0, 40), (-15, -35)
-        ],
-        [
-            (-20, 100), (40, 120), (75, 190),
-            (20, 250), (-25, 190)
-        ]
+    paragraphs = [
+        p.strip()
+        for p in script.split("\n\n")
+        if p.strip()
     ]
 
-    for shape in continents:
-        points = []
+    if not topic or not paragraphs:
+        raise ValueError("Topic or script is empty.")
 
-        for x, y in shape:
-            px = cx + x
-            py = cy + y
-            points.append((px, py))
+    return topic, paragraphs
 
-        draw.polygon(
-            points,
-            fill=(25, 110, 135, 45),
-            outline=(65, 190, 180, 130)
+
+def wrap_text(draw, text, font, max_width):
+    words = text.split()
+    lines = []
+    current = ""
+
+    for word in words:
+        candidate = f"{current} {word}".strip()
+
+        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
+            current = candidate
+        else:
+            if current:
+                lines.append(current)
+            current = word
+
+    if current:
+        lines.append(current)
+
+    return lines
+
+
+def draw_background(draw, frame_number):
+    # Animated grid
+    offset = (frame_number * 1.2) % 80
+
+    for x in range(-80, WIDTH + 80, 80):
+        xpos = int(x + offset)
+        draw.line(
+            (xpos, 0, xpos, HEIGHT),
+            fill=(20, 36, 57),
+            width=1
         )
 
-    # Moving orbiting point
-    orbit_angle = time * 1.5
-    orbit_x = cx + math.cos(orbit_angle) * (radius + 45)
-    orbit_y = cy + math.sin(orbit_angle) * (radius + 45)
+    for y in range(0, HEIGHT, 80):
+        draw.line(
+            (0, y, WIDTH, y),
+            fill=(20, 36, 57),
+            width=1
+        )
 
-    draw.ellipse(
-        (orbit_x - 8, orbit_y - 8, orbit_x + 8, orbit_y + 8),
-        fill=(100, 220, 255, 255)
-    )
-
-    image = Image.alpha_composite(image.convert("RGBA"), layer)
-    return image.convert("RGB")
-
-
-def draw_particles(image, time):
-    """Add subtle moving particles."""
-
-    overlay = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay, "RGBA")
-
-    for i in range(65):
-        x = (i * 317 + int(time * (15 + i % 9))) % WIDTH
-        y = (i * 191 + int(time * (8 + i % 7))) % HEIGHT
-
-        alpha = int(65 + 45 * math.sin(time * 2 + i))
+    # Moving decorative circles
+    for i in range(5):
+        x = int((frame_number * 2 + i * 290) % (WIDTH + 200)) - 100
+        y = 130 + i * 105
+        radius = 65 + int(8 * math.sin(frame_number / 18 + i))
 
         draw.ellipse(
-            (x, y, x + 3, y + 3),
-            fill=(110, 190, 255, alpha)
+            (x - radius, y - radius, x + radius, y + radius),
+            outline=(25, 67, 100),
+            width=2
         )
 
-    return Image.alpha_composite(
-        image.convert("RGBA"),
-        overlay
-    ).convert("RGB")
 
+def make_scene(topic, paragraph, scene_index, frame_number):
+    image = Image.new("RGB", (WIDTH, HEIGHT), (7, 14, 27))
+    draw = ImageDraw.Draw(image)
 
-def draw_text(image, time):
-    """Display animated documentary title and subtitle."""
+    draw_background(draw, frame_number)
 
-    draw = ImageDraw.Draw(image, "RGBA")
+    title_font = get_font(25, True)
+    body_font = get_font(43)
+    small_font = get_font(19, True)
 
-    # Fade in title
-    fade = smoothstep(time / 2.0)
-    alpha = int(255 * fade)
+    # Channel name
+    draw.text(
+        (75, 55),
+        "GLOBAL AXIS",
+        font=title_font,
+        fill=(100, 190, 255)
+    )
 
-    title = "GLOBAL AXIS"
-    subtitle = "UNDERSTANDING THE FORCES THAT SHAPE OUR WORLD"
+    # Animated horizontal accent
+    line_width = int(180 + 100 * abs(math.sin(frame_number / 25)))
+    draw.rounded_rectangle(
+        (75, 105, 75 + line_width, 110),
+        radius=3,
+        fill=(50, 160, 255)
+    )
 
-    title_box = draw.textbbox((0, 0), title, font=TITLE_FONT)
-    title_width = title_box[2] - title_box[0]
+    # Topic label
+    draw.text(
+        (75, 145),
+        topic.upper()[:65],
+        font=small_font,
+        fill=(140, 165, 195)
+    )
 
-    title_x = (WIDTH - title_width) // 2
-    title_y = 790
+    # Main paragraph
+    lines = wrap_text(draw, paragraph, body_font, 1080)
+    line_height = 64
+    total_height = len(lines) * line_height
+    start_y = (HEIGHT - total_height) // 2
 
-    # Animated title underline
-    line_width = int(430 * smoothstep((time - 1.0) / 2.0))
+    # Smooth text entrance
+    entrance = min(1.0, frame_number / (FPS * 0.8))
+    entrance = 1 - (1 - entrance) ** 3
 
-    draw.line(
-        (
-            WIDTH // 2 - line_width // 2,
-            920,
-            WIDTH // 2 + line_width // 2,
-            920
-        ),
-        fill=(70, 200, 235, alpha),
-        width=4
+    x_offset = int(65 * (1 - entrance))
+
+    for i, line in enumerate(lines):
+        y = start_y + i * line_height
+
+        draw.text(
+            (75 + x_offset, y),
+            line,
+            font=body_font,
+            fill=(int(245 * entrance), int(248 * entrance),
+                  int(255 * entrance))
+        )
+
+    # Bottom progress indicator
+    progress = min(1.0, frame_number / (FPS * SCENE_SECONDS))
+
+    draw.rounded_rectangle(
+        (75, 650, 1205, 655),
+        radius=3,
+        fill=(35, 49, 68)
+    )
+
+    draw.rounded_rectangle(
+        (75, 650, 75 + int(1130 * progress), 655),
+        radius=3,
+        fill=(60, 165, 255)
     )
 
     draw.text(
-        (title_x, title_y),
-        title,
-        font=TITLE_FONT,
-        fill=(245, 250, 255, alpha),
-        stroke_width=1,
-        stroke_fill=(30, 90, 140, alpha)
-    )
-
-    subtitle_box = draw.textbbox((0, 0), subtitle, font=SUBTITLE_FONT)
-    subtitle_width = subtitle_box[2] - subtitle_box[0]
-
-    subtitle_x = (WIDTH - subtitle_width) // 2
-
-    subtitle_alpha = int(
-        230 * smoothstep((time - 2.0) / 2.0)
-    )
-
-    draw.text(
-        (subtitle_x, 955),
-        subtitle,
-        font=SUBTITLE_FONT,
-        fill=(165, 195, 220, subtitle_alpha)
-    )
-
-    # Top label
-    draw.text(
-        (90, 75),
-        "GLOBAL AXIS  /  DOCUMENTARY SERIES",
-        font=SMALL_FONT,
-        fill=(95, 190, 225, alpha)
-    )
-
-    draw.text(
-        (WIDTH - 240, 75),
-        "01 / 001",
-        font=SMALL_FONT,
-        fill=(120, 155, 180, alpha)
+        (75, 675),
+        f"GEOPOLITICS  /  SCENE {scene_index:02d}",
+        font=small_font,
+        fill=(115, 140, 170)
     )
 
     return image
 
 
-def create_frame(frame_number):
-    time = frame_number / FPS
-
-    image = create_background(time)
-    image = draw_globe(image, time)
-    image = draw_particles(image, time)
-    image = draw_text(image, time)
-
-    # Fade to black at the end
-    fade_out = 1.0 - smoothstep((time - 10.5) / 1.5)
-
-    if fade_out < 1:
-        image = Image.blend(
-            Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0)),
-            image,
-            fade_out
-        )
-
-    return image
+def blend_fade(current, previous, alpha):
+    return Image.blend(previous, current, alpha)
 
 
-def render_video():
-    """Render frames directly into FFmpeg."""
+def render_video(topic, paragraphs):
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+
+    total_scenes = len(paragraphs) + 1
+    total_frames = total_scenes * SCENE_SECONDS * FPS
 
     command = [
         "ffmpeg",
@@ -345,44 +215,79 @@ def render_video():
         "-i", "-",
         "-an",
         "-c:v", "libx264",
-        "-preset", "ultrafast",
-        "-crf", "20",
+        "-preset", "veryfast",
+        "-crf", "19",
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
-        str(OUTPUT_FILE)
+        str(VIDEO)
     ]
 
-    process = subprocess.Popen(
-        command,
-        stdin=subprocess.PIPE
-    )
+    process = subprocess.Popen(command, stdin=subprocess.PIPE)
 
     try:
-        for frame_number in range(TOTAL_FRAMES):
-            frame = create_frame(frame_number)
+        previous = None
+        frame_number = 0
 
-            process.stdin.write(
-                frame.tobytes()
-            )
+        # Opening title scene
+        scenes = [
+            ("HOW THE WORLD WORKS", topic)
+        ]
 
-            if frame_number % FPS == 0:
-                print(
-                    f"Rendering: {frame_number // FPS}/{DURATION} seconds"
+        scenes.extend(
+            (f"SCENE {i:02d}", paragraph)
+            for i, paragraph in enumerate(paragraphs, start=1)
+        )
+
+        for scene_index, (heading, paragraph) in enumerate(scenes, start=1):
+            for local_frame in range(SCENE_SECONDS * FPS):
+                current = make_scene(
+                    heading,
+                    paragraph,
+                    scene_index,
+                    local_frame
                 )
 
+                fade_frames = int(FADE_SECONDS * FPS)
+
+                if previous is not None and local_frame < fade_frames:
+                    alpha = (local_frame + 1) / fade_frames
+                    current = blend_fade(current, previous, alpha)
+
+                process.stdin.write(current.tobytes())
+                previous = current
+                frame_number += 1
+
+                if frame_number % (FPS * 5) == 0:
+                    print(
+                        f"Rendered {frame_number}/{total_frames} frames"
+                    )
+
+    finally:
         process.stdin.close()
 
-        return_code = process.wait()
+    return_code = process.wait()
 
-        if return_code != 0:
-            raise RuntimeError("FFmpeg rendering failed.")
+    if return_code != 0:
+        raise RuntimeError("FFmpeg video rendering failed.")
 
-    except Exception:
-        process.kill()
-        raise
+    if not VIDEO.exists() or VIDEO.stat().st_size == 0:
+        raise RuntimeError("Output video was not created.")
 
-    print(f"Video successfully created: {OUTPUT_FILE}")
+    print(f"SUCCESS: {VIDEO}")
+
+
+def main():
+    topic, paragraphs = read_script()
+
+    print("GLOBAL AXIS PRO STUDIO")
+    print("Starting cinematic animation engine...")
+    print(f"Topic: {topic}")
+    print(f"Scenes: {len(paragraphs) + 1}")
+
+    render_video(topic, paragraphs)
+
+    print("VIDEO RENDERING COMPLETED!")
 
 
 if __name__ == "__main__":
-    render_video()
+    main()
