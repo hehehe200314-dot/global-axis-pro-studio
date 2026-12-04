@@ -1,0 +1,52 @@
+
+name: Global Axis Pro Studio
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install Python library
+        run: |
+          python -m pip install --upgrade pip
+          pip install pillow
+
+      - name: Render cinematic video
+        run: |
+          python src/video_engine.py
+
+      - name: Verify video
+        run: |
+          test -s output/global_axis_pro.mp4
+          ffprobe -v error \
+            -show_entries format=duration \
+            -of default=noprint_wrappers=1:nokey=1 \
+            output/global_axis_pro.mp4
+
+      - name: Upload finished video
+        uses: actions/upload-artifact@v4
+        with:
+          name: global-axis-pro-video
+          path: output/global_axis_pro.mp4
+          if-no-files-found: error
+          retention-days: 3
